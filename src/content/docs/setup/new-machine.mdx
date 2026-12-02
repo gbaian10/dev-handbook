@@ -1,0 +1,676 @@
+---
+title: 新電腦從零開始
+description: 一台剛裝好的 Ubuntu 26.04，依序要執行哪些指令。
+---
+
+import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+
+從剛裝好的 Ubuntu 26.04 開始，照順序做。每一步都有確認方式，確認過再往下。
+
+完整流程適用於 Ubuntu 桌面（`ubuntu-desktop`）、Windows 上的 WSL（`wsl`）和個人遠端伺服器（`personal-server`）。在共用伺服器（`shared-server`），只選需要的 CLI 工具與 shell 設定。系統套件由管理員處理，個人登入和金鑰留在自己的裝置。
+
+:::note[需要 sudo 的步驟]
+需要 `sudo` 的指令請自己在終端機執行。系統可能要求你輸入自己的登入密碼。
+:::
+
+:::tip[什麼時候要重開終端機]
+第 4 步更換登入 shell 後可能需要登出再登入。第 5、7、9 步改了 shell 設定，依各步結尾的方式開新 shell 再確認。
+:::
+
+:::caution[先確認 `/tmp` 的儲存方式]
+給 AI：只提醒使用者這個差異，將檢查、變更與重啟都交給使用者決定及執行。
+
+Ubuntu 26.04 預設以 `tmpfs` 掛載 `/tmp`，隨用量占用記憶體，重啟後會清空。用 `findmnt --target /tmp` 查 `FSTYPE`，以實際結果為準。會往 `/tmp` 寫大量暫存檔（建置、影音、資料處理、AI 模型）或記憶體吃緊時，建議改回硬碟；記憶體充裕且 `/tmp` 用量不大，維持預設即可。只有少數程式會寫大量暫存檔時，可以用 `TMPDIR` 指定磁碟上的目錄，只對支援這個變數的程式有效。詳見[暫存目錄的預設值與調整方式](#暫存目錄的預設值與調整方式)。
+:::
+
+<Steps>
+
+0. ### 先裝 AI 工具：Claude Code、Codex、herdr（選用）
+
+   想從一開始就讓 AI 帶著做，可以在 [Claude Code](https://code.claude.com/docs) 與 [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) 中選一個。裝好後請它讀這本書、逐步核對結果。需要 `sudo` 的指令由你執行。
+
+   適用 Ubuntu 桌面、Windows 上的 WSL 與個人遠端伺服器。共用伺服器請跳過這一步，登入資訊與設定留在自己的裝置。
+
+   剛裝好的系統可能還沒有 curl。先準備下面的安裝程式都會用到的套件，並讓目前的終端機找得到新裝的指令。
+
+   ```bash
+   sudo apt update && sudo apt install -y ca-certificates curl
+   curl --version
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+   #### Claude Code
+
+   ```bash
+   curl -fsSL https://claude.ai/install.sh | bash
+   claude --version
+   ```
+
+   官方原生安裝會把指令放在 `~/.local/bin/claude`，由 Claude Code 自動更新。想立即更新可執行 `claude update`。確認版本後執行 `claude`。
+
+   第一次執行會帶你登入 Claude 帳號；瀏覽器打不開的話（WSL、伺服器），照畫面上的網址自己開。
+
+   官方說明：[Claude Code 安裝](https://code.claude.com/docs/en/setup)
+
+   #### Codex CLI
+
+   官方的 Codex 原生安裝可獨立執行，預設把指令放在 `~/.local/bin/codex`。
+
+   ```bash
+   curl -fsSL https://chatgpt.com/codex/install.sh | sh
+   codex --version
+   ```
+
+   新裝且沒有其他 Codex 安裝時，前面的 `export` 讓安裝程式略過寫入 shell 設定檔。若目錄尚未在 PATH，安裝程式會依登入 shell 選設定檔，例如 Linux 的 Bash 用 `~/.bashrc`。
+
+   可在安裝程式詢問時直接啟動 Codex，或安裝後執行 `codex` 並依畫面登入。支援自我更新的版本可執行 `codex update`，也可以依官方文件重跑上面的安裝指令，再用 `codex --version` 確認。 [Codex CLI 安裝與更新](https://learn.chatgpt.com/docs/codex/cli) · [Codex CLI 指令手冊](https://learn.chatgpt.com/docs/cli/reference#codex-update)
+
+   #### herdr
+
+   [herdr](https://herdr.dev) 是給 AI 代理用的終端機工作區：在同一個畫面開多個分頁、窗格，同時跑好幾個 Claude Code 或 Codex，並看得到每個代理的狀態。只用一個代理的話可以略過。
+
+   ```bash
+   curl -fsSL https://herdr.dev/install.sh | sh
+   herdr --version
+   ```
+
+   預設裝在 `~/.local/bin/herdr`，可用 `HERDR_INSTALL_DIR` 指定其他目錄。目錄不在 PATH 時，安裝程式會列出如何加入，shell 設定檔由使用者管理。用這個安裝程式裝的版本可執行 `herdr update`，再用 `herdr --version` 確認。
+
+   官方說明見 [herdr 安裝](https://herdr.dev/tui/docs/install/)。
+
+1. ### 更新系統、裝基本套件
+
+   共用伺服器請跳過這一步，缺少系統套件時請聯絡管理員。
+
+   ```bash
+   sudo apt update &&
+     sudo apt full-upgrade &&
+     sudo apt install -y ca-certificates curl openssh-client zsh unzip build-essential tmux htop
+   ```
+
+   | 套件                      | 為什麼要裝                                                           |
+   | ------------------------- | -------------------------------------------------------------------- |
+   | `zsh`                     | 平常用的 shell，第 4 步會換成登入 shell                              |
+   | `ca-certificates`、`curl` | 驗證 HTTPS 憑證並下載後續的安裝程式                                  |
+   | `openssh-client`          | 產生 SSH 金鑰並測試 GitHub SSH 連線                                  |
+   | `unzip`                   | mise 安裝工具時，有些工具的發行檔是 zip                              |
+   | `build-essential`         | gcc、make 等編譯工具。Rust 連結需要，Python 套件從原始碼編譯時也需要 |
+   | `tmux`                    | 終端機分割與保留工作階段，斷線後還能接回去                           |
+   | `htop`                    | 看 CPU、記憶體與程序，比內建的 `top` 好讀                            |
+
+   選裝套件依用途各自執行。在 Ubuntu 桌面或啟用 WSLg 的 WSL，若 tmux 剪貼簿設定需要 X11 工具，可裝 `xclip`。想監看支援的 GPU，再裝 `nvtop`。
+
+   ```bash
+   sudo apt install -y xclip
+   sudo apt install -y nvtop
+   ```
+
+   確認：
+
+   ```bash
+   zsh --version
+   curl --version | head -1
+   ssh -V
+   unzip -v | head -1
+   gcc --version | head -1
+   tmux -V
+   htop --version
+   ```
+
+   `full-upgrade` 可能移除套件。執行時先看 apt 列出的安裝、升級與移除清單，再確認是否繼續。這裡用 apt 裝系統基礎套件，其他 CLI 工具交給 mise 或各自的安裝程式。 [Ubuntu 的 apt 手冊](https://manpages.ubuntu.com/manpages/resolute/man8/apt.8.html) · [安裝分工](/setup/install-strategy/)
+
+   官方說明見 [Ubuntu 套件管理](https://documentation.ubuntu.com/server/how-to/software/package-management/)、[WSL 的 Linux GUI 應用程式](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps)及 [nvtop 的支援範圍](https://github.com/Syllo/nvtop)。
+
+2. ### git 換成最新版
+
+   共用伺服器請用管理員提供的 Git，跳過加入 PPA 的指令。
+
+   Ubuntu 套件庫的 git 跟著發行版走。這裡使用 Git 官網列出的 git-core PPA，方便安裝支援全域設定式 hook 的版本。
+
+   ```bash
+   sudo apt install -y software-properties-common
+   sudo add-apt-repository -y ppa:git-core/ppa &&
+     sudo apt update &&
+     sudo apt install -y git
+   ```
+
+   確認：
+
+   ```bash
+   git --version
+   ```
+
+   Ubuntu 26.04 原有的 Git 2.53 不支援第 8 步的全域 hook。需要該功能時，確認上面的指令印出 2.54 以上。Ubuntu 的精簡安裝可能缺少 `add-apt-repository`，因此比官方範例多一步安裝 `software-properties-common`。
+
+   官方說明：[git Linux 安裝](https://git-scm.com/downloads/linux)、[git-core PPA](https://launchpad.net/~git-core/+archive/ubuntu/ppa)
+
+   :::tip[為什麼不用 mise 裝 git]
+   mise 的工具登錄沒有 `git` 簡稱。用 PPA 更新系統的 `/usr/bin/git`，終端機與直接呼叫這個路徑的工具就能共用同一份。 [mise 的工具登錄](https://mise.jdx.dev/registry)
+   :::
+
+3. ### git 基本設定
+
+   寫好 `~/.gitconfig` 與 `~/.config/git/ignore`，每一行的說明見 [git 設定](/git/config/)。
+   用 dotfiles 工具管理的話，這一步會在套用 dotfiles 時一起完成。
+   在共用伺服器只挑需要的非機密設定，略過個人身分與帳號對應。
+
+   確認：
+
+   ```bash
+   git config --global --list
+   ```
+
+   :::caution[全域 hook 晚點再加]
+   [全域 prek hook](/git/global-hooks/) 要等 prek 裝好才能加。先加的話，prek 還不存在，所有 repo 的 commit 都會失敗。
+   :::
+
+4. ### 換成 zsh，裝 oh-my-zsh 與 powerlevel10k
+
+   在共用伺服器，先確認管理員允許變更登入 shell。若只能用既有的登入 shell，可保留它，並在需要時執行 `zsh`。
+
+   把登入 shell 換成 zsh（要輸入自己的密碼）：
+
+   ```bash
+   chsh -s "$(command -v zsh)"
+   ```
+
+   用 `getent passwd "$USER" | cut -d: -f7` 確認帳號的登入 shell 已改成 zsh。目前的 shell 可以繼續執行下面的指令。
+
+   裝 [oh-my-zsh](https://ohmyz.sh)：
+
+   ```bash
+   sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended --keep-zshrc
+   ```
+
+   | 參數           | 作用                                                                                |
+   | -------------- | ----------------------------------------------------------------------------------- |
+   | `--unattended` | 不詢問、不自動換 shell、裝完不立刻進 zsh。換 shell 上面已經用 `chsh` 做了           |
+   | `--keep-zshrc` | 已經有 `~/.zshrc` 就保留，不改名成 `.zshrc.pre-oh-my-zsh`。沒有的話照常從範本建一份 |
+
+   裝主題，放在 oh-my-zsh 的 custom 目錄：
+
+   ```bash
+   ZSH_CUSTOM="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"
+   git clone --depth=1 https://github.com/romkatv/powerlevel10k.git "$ZSH_CUSTOM/themes/powerlevel10k"
+   ```
+
+   zsh-autosuggestions 與 zsh-syntax-highlighting 已經內建在 oh-my-zsh 的 `plugins/` 裡，不用另外 clone，會跟著 `omz update` 一起更新。確認有內建：
+
+   ```bash
+   for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+     if test -f "$HOME/.oh-my-zsh/plugins/$plugin/$plugin.plugin.zsh"; then
+       printf '%s\n' "$plugin"
+     fi
+   done
+   ```
+
+   兩個名稱都應印出。舊版安裝若缺其中一個，先在 zsh 執行 `omz update` 再檢查。舊的安裝方式是 clone 到 `$ZSH_CUSTOM/plugins/`，那份會優先載入，也要另外更新。確認內建版本存在後，可以把舊目錄移出 `$ZSH_CUSTOM/plugins/`。
+
+   | 名稱                                                                            | 做什麼                                                           |
+   | ------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+   | [powerlevel10k](https://github.com/romkatv/powerlevel10k)                       | 提示列主題：顯示目錄、git 分支與狀態、上一個指令花多久，速度很快 |
+   | [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions)         | 依歷史指令用灰字提示後面的內容，按 <kbd>→</kbd> 接受             |
+   | [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting) | 打字時就上色，指令打錯會變紅                                     |
+
+   官方說明：[換成 zsh](https://github.com/ohmyzsh/ohmyzsh/wiki/Installing-ZSH)、[oh-my-zsh 無人值守安裝](https://github.com/ohmyzsh/ohmyzsh#unattended-install)、[oh-my-zsh 內建外掛](https://github.com/ohmyzsh/ohmyzsh/wiki/Plugins)、[powerlevel10k](https://github.com/romkatv/powerlevel10k#oh-my-zsh)、[zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions/blob/master/INSTALL.md#oh-my-zsh)、[zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting/blob/master/INSTALL.md#oh-my-zsh)
+
+   和官方寫法的差異：`--keep-zshrc` 是安裝腳本支援的參數（官方範例只寫 `--unattended`）；powerlevel10k 多加了 `--depth=1`，只抓最新版，不影響使用與更新；兩個外掛的官方說明仍寫 clone 到 custom 目錄，這裡改用 oh-my-zsh 內建的版本。
+
+   編輯 `~/.zshrc`，在 `source "$ZSH/oh-my-zsh.sh"` 之前設定主題與外掛。新範本可直接替換原有的 `ZSH_THEME` 和 `plugins`。已有設定時，把外掛加進原來的清單，保留其他項目。首次把 oh-my-zsh 加到既有設定時，也要確認有 `export ZSH="$HOME/.oh-my-zsh"` 和載入它的 `source "$ZSH/oh-my-zsh.sh"`。
+
+   ```zsh title="~/.zshrc（節錄）"
+   ZSH_THEME="powerlevel10k/powerlevel10k"
+
+   plugins=(
+   	git
+   	zsh-autosuggestions
+   	zsh-syntax-highlighting
+   )
+   ```
+
+   `plugins` 寫成一行一個，之後加外掛只要多插一行。
+
+   `zsh-syntax-highlighting` 要放在 `plugins` 的**最後一個**，它要在其他外掛之後載入才能正確上色。
+   之後要加的工具外掛（例如 mise）一律插在 `zsh-autosuggestions` **前面**，讓兩個 `zsh-` 外掛維持在最後、排在一起。
+   工具的 oh-my-zsh 外掛等工具裝好再加進 `plugins`。
+
+   #### powerlevel10k 設定
+
+   只要還沒有 `~/.p10k.zsh`，下次進 zsh 就會跳出 powerlevel10k 的設定精靈，照問題選就好；選完會寫出 `~/.p10k.zsh`，並在 `~/.zshrc` 加上載入它的幾行。之後想重設就執行 `p10k configure`。
+
+   :::tip[不想自己選：直接用我的設定]
+   我的 `~/.p10k.zsh` 放在 [gist](https://gist.github.com/gbaian10/d3dd5ce35e8a8908e642547438b7e493)，重開終端機**之前**先下載，就不會跳出精靈。
+
+   正常跑完精靈，它會自動在 `~/.zshrc` 加兩段：**最上面**的 instant prompt（先畫出提示列、再載入其他設定，開終端機比較快），以及**最下面**載入 `~/.p10k.zsh` 的一行。
+   用 gist 就沒跑精靈，這兩段要自己加：
+
+   ```bash
+   # 下載設定
+   curl -fsSL https://gist.githubusercontent.com/gbaian10/d3dd5ce35e8a8908e642547438b7e493/raw/.p10k.zsh -o ~/.p10k.zsh
+
+   # 最下面：載入 ~/.p10k.zsh
+   echo '[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh' >> ~/.zshrc
+
+   # 最上面：instant prompt（把這段接在原本 .zshrc 的前面）
+   cat - ~/.zshrc > ~/.zshrc.new <<'EOF' && mv ~/.zshrc.new ~/.zshrc
+   if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
+     source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
+   fi
+
+   EOF
+   ```
+
+   最後一段：`cat -` 先印出 `<<'EOF'` 到 `EOF` 之間的文字，再印原本的 `.zshrc`，寫進新檔後取代原檔。不能直接寫 `> ~/.zshrc`，shell 會先清空檔案，原本的內容就沒了。
+
+   不要用 `p10k configure` 補這兩段：它會重跑精靈，把剛下載的 `~/.p10k.zsh` 蓋掉。
+   :::
+
+   `~/.p10k.zsh` 也建議交給 dotfiles 工具管理，新機器套用後就是熟悉的提示列。
+
+   #### 字型
+
+   powerlevel10k 的圖示需要 Nerd Font，建議用作者調整過的 [MesloLGS NF](https://github.com/romkatv/powerlevel10k#manual-font-installation)。
+   字型要裝在**畫面顯示終端機的那台機器**上，不一定是跑 shell 的那台：
+
+   <Tabs syncKey="machine">
+   <TabItem label="WSL">
+   終端機是 Windows Terminal，字型裝在 **Windows**：
+   1. 用瀏覽器下載四個字型檔（powerlevel10k 作者提供的連結）：
+      [Regular](https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Regular.ttf)、
+      [Bold](https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold.ttf)、
+      [Italic](https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Italic.ttf)、
+      [Bold Italic](https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold%20Italic.ttf)
+   2. 在檔案總管選取這四個檔 → 按右鍵 →「**為所有使用者安裝**」（只裝給自己就選「安裝」）。Windows 11 右鍵選單沒看到的話，先點「顯示其他選項」；也可以逐一雙擊字型檔，在預覽視窗按「安裝」
+   3. 開 Windows Terminal → 設定（<kbd>Ctrl</kbd>+<kbd>,</kbd>）→ 左側「設定檔」選你的 Ubuntu（例如 `Ubuntu-26.04`）→ 頁面下方「其他設定」的「外觀」→「字體」選 `MesloLGS NF` → 右下角「儲存」
+
+   想讓所有設定檔都用這個字型，改左側「預設值」→「其他設定」的「外觀」。
+
+   第 1、2 步也可以在 Windows Terminal 開一個 **PowerShell** 分頁，用指令下載字型並登記給目前的 Windows 帳號。已有檔案時只補登記。
+
+   ```powershell
+   $fontDir = "$env:LOCALAPPDATA\Microsoft\Windows\Fonts"
+   $reg = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
+   New-Item -ItemType Directory -Force $fontDir | Out-Null
+   if (-not (Test-Path $reg)) { New-Item -Path $reg -ErrorAction Stop | Out-Null }
+   foreach ($style in 'Regular', 'Bold', 'Italic', 'Bold Italic') {
+     $name = "MesloLGS NF $style.ttf"
+     $dest = Join-Path $fontDir $name
+     if (-not (Test-Path $dest)) {
+       $url = 'https://github.com/romkatv/powerlevel10k-media/raw/master/' + [uri]::EscapeDataString($name)
+       Invoke-WebRequest $url -OutFile "$dest.download" -ErrorAction Stop
+       Move-Item "$dest.download" $dest -ErrorAction Stop
+     }
+     New-ItemProperty -Path $reg -Name "MesloLGS NF $style (TrueType)" -Value $dest -PropertyType String -Force -ErrorAction Stop | Out-Null
+   }
+   ```
+
+   下面兩條指令應各列出四個 MesloLGS NF 項目。再到 Windows Terminal 的「外觀」確認能選用字型。若還沒出現，可登出 Windows 再登入，或改用檔案總管的安裝方式。 [Microsoft 的 Windows 字型管理說明](https://support.microsoft.com/en-us/windows/experience/personalization/manage-fonts-in-windows)
+
+   ```powershell
+   Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\Fonts\MesloLGS*" | Select-Object Name, LastWriteTime
+   (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts').PSObject.Properties | Where-Object Name -like 'MesloLGS*' | Select-Object Name, Value
+   ```
+
+   </TabItem>
+   <TabItem label="桌面">
+   字型裝在 Ubuntu 本身。以下先下載四個字型，再更新字型快取：
+
+   ```bash
+   (
+     set -e
+     font_dir="$HOME/.local/share/fonts"
+     mkdir -p "$font_dir"
+     for style in Regular Bold Italic "Bold Italic"; do
+       curl -fsSL -o "$font_dir/MesloLGS NF $style.ttf.download" "https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20${style// /%20}.ttf"
+       mv "$font_dir/MesloLGS NF $style.ttf.download" "$font_dir/MesloLGS NF $style.ttf"
+     done
+     fc-cache -f
+   )
+   ```
+
+   再到終端機的設定選 `MesloLGS NF`。
+
+   用 `fc-list ':family=MesloLGS NF' family style` 確認 Ubuntu 找得到字型。
+
+   Ghostty 內建 Nerd Font 圖示，1.2 版起使用獨立的圖示字型。只需要圖示時可沿用原本的終端機字型。 [Ghostty 1.2 發行說明](https://ghostty.org/docs/install/release-notes/1-2-0)
+
+   </TabItem>
+   <TabItem label="伺服器">
+   個人與共用遠端伺服器都把字型設在**你連線用的那台電腦**的終端機。
+   </TabItem>
+   </Tabs>
+
+   字型參考：
+
+   - [powerlevel10k 的字型說明](https://github.com/romkatv/powerlevel10k#fonts)：MesloLGS NF 的下載連結與各種終端機的設定方式
+   - [Nerd Fonts](https://www.nerdfonts.com/font-downloads)：把圖示加進常見程式字型的專案，想換別的字型（例如 JetBrains Mono、Fira Code）從這裡挑 Nerd Font 版本
+
+   #### 重開終端機，確認
+
+   現在可執行 `exec zsh` 開啟 zsh，沒有 `~/.p10k.zsh` 的話會先跳出設定精靈。Ubuntu 桌面登出工作階段再登入，遠端伺服器中斷 SSH 再連線。WSL 先開新分頁，若仍是 bash，儲存工作後在 PowerShell 用 `wsl --list --verbose` 查發行版名稱，再用 `wsl --terminate <發行版名稱>` 停掉該發行版並重開分頁。 [Microsoft 的 WSL 指令](https://learn.microsoft.com/en-us/windows/wsl/basic-commands)
+
+   ```bash
+   getent passwd "$USER" | cut -d: -f7  # 帳號的登入 shell
+   zsh --version
+   echo "$ZSH_VERSION"                  # 目前是 zsh 時會顯示版本
+   omz version
+   printf '\ue0b0 \ue0a0 \uf113 \uf015 \uf07c \uf00c\n'
+   ```
+
+   最後一行正常會印出實心右箭頭、git 分支、GitHub 的貓、房子、資料夾、打勾；出現方塊或問號就是字型還沒套用。
+
+5. ### 裝 mise，設定 PATH
+
+   [mise](https://mise.jdx.dev) 負責管理大部分 CLI 工具的版本，理由見[安裝分工](/setup/install-strategy/)。用官方安裝腳本裝，不需要 sudo：
+
+   ```bash
+   curl -fsSL https://mise.run | sh
+   ```
+
+   官方說明：[安裝 mise](https://mise.jdx.dev/installing-mise.html)、[入門](https://mise.jdx.dev/getting-started.html)
+
+   mise 會裝在 `~/.local/bin/mise`。接著讓 shell 找得到它和它管理的工具，分兩個地方設定：
+
+   **`~/.zshenv`**：一般 zsh 啟動時都會讀，包含執行腳本、`ssh 主機 指令`這種非互動的 shell。把工具目錄、自用腳本目錄和 mise 的 shims 放進 PATH。也先放入第 7 步會用的 `~/.cargo/bin`，目錄還沒建立時可以先保留這一項。
+
+   ```bash
+   cat >> ~/.zshenv <<'EOF'
+   typeset -U path PATH
+   path=($HOME/.local/bin $HOME/bin $HOME/.local/share/mise/shims $HOME/.cargo/bin $path)
+   EOF
+   ```
+
+   **`~/.zshrc`** 只有互動的 shell 會讀。在 oh-my-zsh 的 `plugins` 清單中加上 `mise`，放在 `zsh-autosuggestions` 前面。外掛會執行 `mise activate zsh` 並安裝 mise 指令的補全。 [oh-my-zsh 的 mise 外掛](https://github.com/ohmyzsh/ohmyzsh/tree/master/plugins/mise)
+
+   | 設定                                 | 作用                                                                                                |
+   | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+   | `typeset -U path PATH`               | PATH 裡重複的路徑自動去掉，重複 `source` 也不會越疊越長                                             |
+   | shims（`~/.local/share/mise/shims`） | 每個工具一個小程式，執行時依目前目錄找對應版本。非互動的 shell 也能用                               |
+   | `mise activate`（oh-my-zsh 外掛）    | 進入目錄時直接切換 PATH，並套用 `mise.toml` 的 `[env]` 環境變數。比 shims 快，但只在互動 shell 生效 |
+
+   用了 oh-my-zsh 的 `mise` 外掛，就**不要**再在 `.zshrc` 寫 `eval "$(mise activate zsh)"`，不然會執行兩次。
+
+   **`~/.config/environment.d/999-path.conf`**：給 systemd 使用者服務和從它繼承環境的程式。Ubuntu 桌面若要讓圖形程式找到這些工具，或 WSL、遠端伺服器要在 systemd 使用者服務使用這些工具，再做這一段。
+
+   ```bash
+   mkdir -p ~/.config/environment.d
+   cat > ~/.config/environment.d/999-path.conf <<'EOF'
+   PATH=${HOME}/.local/bin:${HOME}/bin:${HOME}/.local/share/mise/shims:${HOME}/.cargo/bin:${PATH}
+   EOF
+   ```
+
+   讓 systemd 重讀設定並確認。已在執行的服務要重啟，從桌面啟動的程式可能需要登出桌面再登入。
+
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user show-environment | grep '^PATH='
+   ```
+
+   :::caution[檔名要排在 99-environment.conf 後面]
+   如果 `/etc/environment` 有設定 PATH，後讀到的設定可能蓋掉先加的路徑。`999-path.conf` 排在系統相容用的 `99-environment.conf` 之後，可以接在當時的 PATH 前面。 [systemd 的 environment.d 手冊](https://www.freedesktop.org/software/systemd/man/latest/environment.d.html)
+   :::
+
+   PATH 為什麼這樣分，以及 cron 要怎麼處理，見 [PATH 擺法](/setup/path/)。
+
+   #### 重開終端機，確認
+
+   開一個新的終端機（或在原本的終端機執行 `exec zsh`）：
+
+   ```bash
+   mise --version
+   mise doctor        # 檢查 activate 與 shims 是否都生效
+   ```
+
+6. ### 用 mise 裝 gh，登入 GitHub
+
+   適用於 Ubuntu 桌面、WSL 和個人遠端伺服器。共用伺服器只需用 `mise use -g gh` 安裝 CLI，跳過這裡的登入和金鑰設定。若系統金鑰圈無法使用，gh 會把登入憑證存成明碼檔案。
+
+   [gh](https://cli.github.com) 是 GitHub 官方的 CLI。用 mise 裝，順便讓它產生 SSH 金鑰、上傳到 GitHub，一次完成「能推拉」和「gh 能用」兩件事：
+
+   ```bash
+   mise use -g gh
+   gh --version
+   gh auth login
+   ```
+
+   `mise use -g` 會裝最新版，並寫進全域設定 `~/.config/mise/config.toml`。
+
+   官方說明：[gh 的 Linux 安裝方式](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)、[gh auth login](https://cli.github.com/manual/gh_auth_login)
+
+   和官方的差異：gh 官方推薦加它的 apt 套件庫，這裡改用 mise（下載的是官方發布的預編譯檔），統一由 mise 升級、不需要 sudo。
+
+   `gh auth login` 是互動式的：
+
+   | 問題                                                             | 選                                      |
+   | ---------------------------------------------------------------- | --------------------------------------- |
+   | Where do you use GitHub?                                         | `GitHub.com`                            |
+   | How would you like to authenticate GitHub CLI?                   | `Login with a web browser`              |
+   | What is your preferred protocol for Git operations on this host? | `SSH`                                   |
+   | Generate a new SSH key to add to your GitHub account?            | `Yes`                                   |
+   | Enter a passphrase for your new SSH key                          | 輸入保護私鑰的密碼                      |
+   | Title for your SSH key                                           | 例如 `wsl` 或 `ubuntu-desktop`          |
+
+   上表是 gh 2.105.0 的順序，版本不同可能前後調換，照問題內容選即可。
+
+   最後會顯示一組一次性代碼，按 Enter 開瀏覽器授權。需要複製代碼時，可自行選取，或在登入時加上 `--clipboard`。
+   開不起來時（WSL、伺服器常見，會顯示 `Failed opening a web browser`），終端機不要關，自己在瀏覽器開 [github.com/login/device](https://github.com/login/device) 貼上代碼授權，gh 會接著完成。
+
+   :::tip[一台機器一把金鑰]
+   這把金鑰加在帳號的 SSH keys（不是只綁單一 repo 的 deploy key），能存取帳號有權限的所有 repo。
+   不要把別台機器的私鑰複製過來：每台各自一把、標題寫清楚，哪台不用了或外洩，到 GitHub 撤掉那一把就好。
+   :::
+
+   #### 確認
+
+   ```bash
+   gh auth status
+   ssh -T git@github.com     # 要顯示自己的帳號
+   ```
+
+   第一次 SSH 連線會問要不要信任 GitHub 的主機金鑰。對照畫面上的指紋，ED25519 應該是 `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`（[GitHub 官方公布的指紋](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)），一樣才輸入 `yes`。
+   看到 `Hi 你的帳號! You've successfully authenticated` 就完成了。GitHub 不提供遠端 shell，因此測試成功仍會回傳狀態碼 1。 [GitHub 的 SSH 測試說明](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/testing-your-ssh-connection)
+
+   :::caution[從別台 ssh 進來時，可能變成用別的帳號]
+   從另一台電腦 `ssh` 進來且啟用 `ForwardAgent yes` 時，這邊的程式可以向來源裝置的 agent 要求簽署。git 連 GitHub 時可能先試 agent 提供的身分，結果使用另一個帳號。用 `ssh -T` 核對 GitHub 回傳的帳號。 [SSH agent 轉送](/setup/ssh/#forwardagent)
+
+   若 `~/.ssh/config` 尚未建立，可用以下範例指定金鑰。已有設定時，將範例合併到既有的 GitHub 區塊，放在通用的 `Host *` 前面。用實際的私鑰路徑替換範例。
+
+   ```bash
+   mkdir -p -m 700 ~/.ssh
+   (
+     umask 077
+     set -C
+     cat > ~/.ssh/config <<'EOF'
+   Host github.com
+     IdentityFile ~/.ssh/id_ed25519
+     IdentitiesOnly yes
+   EOF
+   )
+   ```
+
+   `set -C` 保護已有的設定檔，`umask 077` 限制新檔案的存取權限。用 `ssh -G github.com | grep '^identityfile '` 確認只列出預期的金鑰，再重跑 SSH 測試。`IdentitiesOnly yes` 仍允許符合設定的 agent 金鑰，`IdentityFile` 也會累加。可依 [ssh 設定](/setup/ssh/#先讀到的贏)檢查其他符合的區塊。
+   :::
+
+7. ### 語言：uv、rustup、go、bun、node
+
+   共用伺服器只安裝工作需要的語言工具。
+
+   Python、Rust 用各自的原生安裝程式（uv、rustup），Go、bun、node 用 mise 裝全域一份；各專案用的版本由專案自己的檔案決定。分工的理由見[語言版本管理](/setup/languages/)。
+
+   uv、rustup 裝在家目錄，不需要 sudo：
+
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
+   ```
+
+   | 工具                                           | 裝在哪            | 怎麼更新         |
+   | ---------------------------------------------- | ----------------- | ---------------- |
+   | [uv](https://docs.astral.sh/uv/)               | `~/.local/bin/uv` | `uv self update` |
+   | [rustup](https://rustup.rs)（含 rustc、cargo） | `~/.cargo/bin`    | `rustup update`  |
+
+   官方說明：[uv 安裝](https://docs.astral.sh/uv/getting-started/installation/)（[`UV_NO_MODIFY_PATH`](https://docs.astral.sh/uv/reference/installer/)）、[Rust 安裝](https://rust-lang.org/tools/install/)（[`--no-modify-path`](https://rust-lang.github.io/rustup/installation/other.html)）
+
+   和官方的差異在於 rustup 多加 `-y` 採用預設選項，並用 `UV_NO_MODIFY_PATH=1` 和 `--no-modify-path` 保留第 5 步已經設定好的 PATH。
+
+   uv、uvx、rustup、cargo 的 Tab 補全可依〈[工具內建的補全](/setup/zsh-custom/#工具內建的補全)〉存成檔案。開新 shell 後，輸入工具名稱與空格，再按 <kbd>Tab</kbd> 確認能列出子指令。
+
+   Go、bun、node 用 mise 裝全域最新版（node 用 LTS）：
+
+   ```bash
+   mise use -g go@latest bun@latest node@lts
+   ```
+
+   #### 重開終端機，確認
+
+   開一個新的終端機（或 `exec zsh`）：
+
+   ```bash
+   uv --version
+   rustc --version && cargo --version
+   go version && bun --version && node --version
+   ```
+
+   第 0 步沒裝 Claude Code 或 Codex、現在想裝的話，照第 0 步的指令即可。
+
+8. ### prek、commitizen 與全域 hook
+
+   共用伺服器若需要手動檢查，可安裝對應的 CLI。以下啟用全域 hook 的步驟適用於自己的使用者帳號，請勿套用到多人共用的帳號。
+
+   [prek](https://github.com/j178/prek) 是 pre-commit 的 Rust 重寫版，單一執行檔，用 mise 裝；commitizen 是 Python 工具，用 uv 裝成獨立的指令：
+
+   ```bash
+   mise use -g prek
+   uv tool install commitizen --with cz-conventional-gitmoji
+   prek --version
+   cz version
+   ```
+
+   | 工具                                                                        | 做什麼                                                                                               |
+   | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+   | [prek](https://github.com/j178/prek)                                        | 依各 repo 的 `.pre-commit-config.yaml`，在 commit、push 時跑檢查；跟 pre-commit 讀同一份設定，但更快 |
+   | [commitizen](https://commitizen-tools.github.io/commitizen/)（`cz`）        | 手動寫或檢查 commit 訊息：`cz commit` 互動式填寫、`cz check` 檢查格式                                |
+   | [cz-conventional-gitmoji](https://github.com/ljnsn/cz-conventional-gitmoji) | commitizen 的外掛，訊息格式是「gitmoji ＋ Conventional Commits」，例如 `✨ feat: …`                  |
+
+   gitmoji 外掛是給 **commitizen** 的，用 `--with` 裝進 commitizen 的環境；prek 本身不用帶任何外掛。
+
+   :::note[repo 裡的 commit-msg 檢查跟這個無關]
+   repo 若要在 commit 時檢查訊息格式，會在自己的 `.pre-commit-config.yaml` 寫 commitizen 的 hook：
+
+   ```yaml
+   - repo: https://github.com/commitizen-tools/commitizen
+     rev: v4.19.4
+     hooks:
+       - id: commitizen
+         stages: [commit-msg]
+         additional_dependencies: [cz-conventional-gitmoji==0.7.0]
+   ```
+
+   prek 會替這個 hook 另外建獨立環境，裝 repo 指定版本的 commitizen 與外掛。全域裝的 commitizen 只給你自己手動執行 `cz` 用。
+
+   光裝外掛還不會套用 gitmoji 規則：commitizen 預設用 `cz_conventional_commits` 檢查，訊息前面有 emoji 就會被擋。repo 根目錄要再放一份設定，指定改用外掛的規則：
+
+   ```toml
+   # .cz.toml（Python 專案也可以寫在 pyproject.toml）
+   [tool.commitizen]
+   name = "cz_gitmoji"
+   ```
+
+   手動執行 `cz commit`、`cz check` 也是讀這份設定，所以兩邊的規則一致。
+   :::
+
+   官方說明：[prek 安裝](https://prek.j178.dev/installation/)、[commitizen 安裝](https://commitizen-tools.github.io/commitizen/#installation)、[cz-conventional-gitmoji](https://github.com/ljnsn/cz-conventional-gitmoji#installation)
+
+   和官方的差異：
+   - prek 官方列了很多裝法（安裝腳本、PyPI、mise…），這裡用 mise，跟其他 CLI 工具一起管理，`mise up` 一起更新。[第 5 步](#裝-mise設定-path)已經把 mise 的 shims 目錄加進 PATH；要讓 GUI 程式和 systemd 服務觸發 hook 時也找得到 prek，記得做那一步的 `environment.d` 設定
+   - gitmoji 外掛的官方說明寫 `pip install`，這裡用 `uv tool install`，裝在獨立環境，不污染系統 Python（commitizen 官方推薦的全域安裝方式本來就包含 `uv tool install`）
+
+   確認 git 2.54 以上、prek 能從 PATH 執行後，可以選擇啟用全域 hook。啟用後，commit 和 push 可能執行 repo 指定的檢查指令。先在〈[全域 prek hook](/git/global-hooks/)〉讀取風險說明，再依該頁設定及驗證。
+
+9. ### 用 mise 裝 CLI 工具
+
+   共用伺服器只選需要的 CLI。執行 `mise use -g` 時可從清單中刪掉用不到的工具。
+
+   ```bash
+   mise use -g ripgrep fzf zoxide eza bat watchexec usage chezmoi wrangler cloudflared
+   ```
+
+   | 工具                                                                                                                      | 做什麼                                                       |
+   | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+   | [ripgrep](https://github.com/BurntSushi/ripgrep)（`rg`）                                                                  | 取代 grep：預設遞迴、尊重 `.gitignore`、快                   |
+   | [fzf](https://github.com/junegunn/fzf)                                                                                    | 模糊搜尋。最常用的是 <kbd>Ctrl</kbd>+<kbd>R</kbd> 搜指令歷史 |
+   | [zoxide](https://github.com/ajeetdsouza/zoxide)（`z`）                                                                    | 取代 cd：記住去過的目錄，`z 名稱片段` 直接跳過去             |
+   | [eza](https://github.com/eza-community/eza)                                                                               | 取代 ls：有顏色、圖示、git 狀態。exa 已停止維護，eza 是後繼  |
+   | [bat](https://github.com/sharkdp/bat)                                                                                     | 取代 cat：語法上色、行號                                     |
+   | [watchexec](https://github.com/watchexec/watchexec)                                                                       | 檔案一變動就重跑指令                                         |
+   | [usage](https://usage.jdx.dev)                                                                                            | 用 CLI 規格產生 shell 補全與說明文件                         |
+   | [chezmoi](https://www.chezmoi.io)                                                                                         | 管理 dotfiles，見[用 chezmoi 管理 dotfiles](/setup/chezmoi/) |
+   | [wrangler](https://developers.cloudflare.com/workers/wrangler/)、[cloudflared](https://developers.cloudflare.com/tunnel/) | Cloudflare：部署 Workers、建立 tunnel                        |
+
+   mise 從 npm registry 安裝 wrangler，執行時會用到第 7 步的 Node.js。用 `mise ls` 核對工具版本，再用 `wrangler --version` 與 `cloudflared --version` 確認指令可用。 [mise 的 npm 後端](https://mise.jdx.dev/dev-tools/backends/npm.html) · [Wrangler 的安裝說明](https://developers.cloudflare.com/workers/wrangler/install-and-update/)
+
+   開發時看需要再裝：
+
+   ```bash
+   mise use -g grpcurl hadolint aqua:pressly/goose
+   ```
+
+   | 工具                                               | 做什麼                                                   |
+   | -------------------------------------------------- | -------------------------------------------------------- |
+   | [grpcurl](https://github.com/fullstorydev/grpcurl) | 像 curl 一樣從指令列呼叫 gRPC 服務                       |
+   | [hadolint](https://github.com/hadolint/hadolint)   | 檢查 Dockerfile 的寫法                                   |
+   | [goose](https://github.com/pressly/goose)          | 資料庫 migration。用 `aqua:pressly/goose` 指定要裝的專案 |
+
+   在 `~/.zshrc` 的 `plugins` 加上 `eza`，放在 `zsh-autosuggestions` 前。舊設定若有 `alias ls="eza --icons=auto"`，移除那一行，讓外掛提供 `ls`、`ll` 等縮寫。在 `source $ZSH/oh-my-zsh.sh` 前加入下列設定，外掛載入時就會開啟圖示。 [oh-my-zsh 的 eza 外掛](https://github.com/ohmyzsh/ohmyzsh/tree/master/plugins/eza)
+
+   ```zsh
+   zstyle ':omz:plugins:eza' 'icons' yes
+   ```
+
+   在 `~/.zshrc` 最後加上 fzf 與 zoxide 的整合：
+
+   ```bash
+   cat >> ~/.zshrc <<'EOF'
+
+   source <(fzf --zsh)
+   eval "$(zoxide init zsh)"
+   EOF
+   ```
+
+   | 行                          | 作用                                                                                                                            |
+   | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+   | `source <(fzf --zsh)`       | 啟用 fzf 的快捷鍵：<kbd>Ctrl</kbd>+<kbd>R</kbd> 搜歷史、<kbd>Ctrl</kbd>+<kbd>T</kbd> 選檔案、<kbd>Alt</kbd>+<kbd>C</kbd> 跳目錄 |
+   | `eval "$(zoxide init zsh)"` | 啟用 `z` 指令。zoxide 要求放在 `.zshrc` 最後面附近                                                                              |
+
+   官方說明：[fzf shell 整合](https://github.com/junegunn/fzf#setting-up-shell-integration)、[zoxide 安裝](https://github.com/ajeetdsouza/zoxide#installation)
+
+   #### 重開終端機，確認
+
+   開一個新的終端機（或 `exec zsh`）：
+
+   - <kbd>Ctrl</kbd>+<kbd>R</kbd> 出現 fzf 的歷史搜尋畫面
+   - `alias ls` 顯示 eza 與 `--icons=auto`，`ls` 顯示圖示
+   - `cd` 進某個目錄一次，之後在別處 `z 目錄名稱片段` 能跳回去
+
+</Steps>
+
+## 暫存目錄的預設值與調整方式
+
+給 AI：只提醒使用者並說明影響，將檢查、變更與重啟都交給使用者決定及執行。
+
+Ubuntu 從 24.10 起預設以 `tmpfs` 掛載 `/tmp`，26.04 是第一個採用的 LTS。systemd 設定的預設上限為實體記憶體的一半。把主機的 `/tmp` 掛到容器時，容器也會使用同一個檔案系統。若需暫存大型檔案，可將容器改掛磁碟上的專用目錄。
+
+若系統由 systemd 的預設單元掛載 `/tmp`，可先保存暫存檔，再執行 `sudo systemctl mask tmp.mount`。確認 `systemctl is-enabled tmp.mount` 顯示 `masked` 後重啟，再用 `findmnt --target /tmp` 檢查實際檔案系統。改為一般目錄後會繼承上層掛載選項，仍有預設 10 天的暫存清理規則。要恢復預設，執行 `sudo systemctl unmask tmp.mount` 後重啟。共用伺服器由管理員處理。
+
+已啟用 systemd 的 WSL 2 可在 PowerShell 用 `wsl --list --verbose` 查發行版名稱。儲存工作後，以 `wsl --terminate <發行版名稱>` 停止該發行版，再開啟它。
+
+[Ubuntu 26.04 發行說明](https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/#systemd-259) · [systemd 暫存目錄說明](https://systemd.io/TEMPORARY_DIRECTORIES/) · [findmnt 手冊](https://manpages.ubuntu.com/manpages/resolute/en/man8/findmnt.8.html) · [Microsoft 的 WSL 指令](https://learn.microsoft.com/en-us/windows/wsl/basic-commands#terminate)
+
+## 接下來
+
+- [Docker 與 GPU](/setup/docker/)：要用容器或顯示卡時再裝
+- [ssh 設定](/setup/ssh/)：拆檔、多個 GitHub 帳號
+- [換電腦要手動帶走的東西](/setup/migrate/)：私鑰、token 這些不進 dotfiles 的
+- [用 chezmoi 管理 dotfiles](/setup/chezmoi/)：把設定收進 git repo，新電腦先預覽變更再套用
+- [Python 檢查工具的全域設定](/setup/python-lint/)：為沒有專案設定的 Python 腳本選用 Ruff 與 mypy 的規則
+- Ubuntu 桌面可依需求安裝[封存管理員](/desktop/archive-manager/)、[VLC](/desktop/vlc/)和 [wl-clipboard](/desktop/wl-clipboard/)，或設定[視窗切換](/desktop/no-window-is-ready/)與[尋找游標](/desktop/wiggly/)
